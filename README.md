@@ -37,6 +37,8 @@ Mở [http://localhost:8000](http://localhost:8000). SignalR hub chạy tại `h
 - `POST /orders`: tạo đơn hàng và đưa vào hàng đợi.
 - `GET /orders`: lấy danh sách đơn hàng.
 - `GET /orders/{id}`: lấy chi tiết và timeline của đơn.
+- `GET /orders/stats`: thống kê số đơn theo trạng thái và tổng giá trị đơn hàng.
+- `DELETE /orders/{id}`: xóa một đơn khỏi cơ sở dữ liệu.
 
 Tài liệu OpenAPI có tại `/docs`.
 
@@ -47,3 +49,5 @@ python -m unittest discover -s tests
 ```
 
 Độ trễ trước trạng thái hoàn tất mặc định là 2 giây; chỉnh bằng `ORDER_STAGE_DELAY_SECONDS` trên worker.
+
+Giao diện hỗ trợ tìm kiếm, lọc trạng thái, làm mới trực tiếp, xuất danh sách CSV và xóa đơn từ hộp chi tiết.

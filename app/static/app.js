@@ -33,6 +33,7 @@ async function request(path, options) {
     try { message = (await response.json()).detail || message; } catch {}
     throw new Error(message);
   }
+  if (response.status === 204) return null;
   return response.json();
 }
 
@@ -83,6 +84,33 @@ async function loadOrders() {
     document.querySelector("#result-count").textContent = "Không thể tải dữ liệu đơn hàng";
     showToast(error.message, true);
   }
+}
+
+async function loadStats() {
+  try {
+    const stats = await request("/orders/stats");
+    document.querySelector("#stat-total").textContent = stats.total;
+    document.querySelector("#stat-pending").textContent = stats.by_status.pending || 0;
+    document.querySelector("#stat-completed").textContent = stats.by_status.completed || 0;
+    document.querySelector("#stat-value").textContent = money(stats.total_value);
+  } catch (error) {
+    showToast(error.message, true);
+  }
+}
+
+function exportOrders() {
+  if (!orders.length) return showToast("Không có đơn hàng để xuất.", true);
+  const rows = [["Mã đơn", "Khách hàng", "Email", "Ngày tạo", "Tổng tiền", "Trạng thái"]];
+  for (const order of orders) {
+    rows.push([order.id, order.customer_name, order.customer_email, order.created_at, order.total, STATUS_LABELS[order.status] || order.status]);
+  }
+  const csv = "\ufeff" + rows.map((row) => row.map((value) => `"${String(value ?? "").replaceAll('"', '""')}"`).join(",")).join("\n");
+  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `don-hang-${new Date().toISOString().slice(0, 10)}.csv`;
+  link.click();
+  URL.revokeObjectURL(url);
 }
 
 function appendTimeline(order) {
@@ -229,7 +257,8 @@ document.querySelector("#add-item").addEventListener("click", () => {
   if (itemList.children.length >= 20) return showToast("Mỗi đơn hàng tối đa 20 sản phẩm.", true);
   addItemRow();
 });
-document.querySelector("#refresh-orders").addEventListener("click", loadOrders);
+document.querySelector("#refresh-orders").addEventListener("click", () => Promise.all([loadOrders(), loadStats()]));
+document.querySelector("#export-orders").addEventListener("click", exportOrders);
 document.querySelector(".close-detail").addEventListener("click", () => detailDialog.close());
 detailDialog.addEventListener("click", (event) => { if (event.target === detailDialog) detailDialog.close(); });
 createDialog.addEventListener("click", (event) => { if (event.target === createDialog) createDialog.close(); });
@@ -270,6 +299,7 @@ document.querySelector("#create-form").addEventListener("submit", async (event) 
 addItemRow();
 updateFormTotal();
 loadOrders();
+loadStats();
 connectNotifications();
 
 document.querySelector("#order-search").addEventListener("input", () => {

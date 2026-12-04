@@ -66,3 +66,9 @@ def list_orders(database_path: str, search: str = "", status: str = "") -> list[
         orders = filtered
 
     return orders
+
+
+def delete_order(database_path: str, order_id: str) -> bool:
+    with closing(sqlite3.connect(database_path)) as connection, connection:
+        cursor = connection.execute("DELETE FROM orders WHERE id = ?", (order_id,))
+    return cursor.rowcount > 0

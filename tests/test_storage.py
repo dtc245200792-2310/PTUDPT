@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 from app.domain import advance_order
-from app.storage import get_order, initialize_database, list_orders, save_order
+from app.storage import delete_order, get_order, initialize_database, list_orders, save_order
 
 
 class OrderStorageTests(unittest.TestCase):
@@ -45,6 +45,20 @@ class OrderStorageTests(unittest.TestCase):
             self.assertEqual([item["id"] for item in list_orders(database_path, status="completed")], ["DH-HAI"])
             self.assertEqual([item["id"] for item in list_orders(database_path, search="nguyễn")], ["DH-MOT"])
             self.assertEqual(list_orders(database_path, search="khong-ton-tai"), [])
+
+    def test_deletes_order(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database_path = str(Path(directory) / "orders.db")
+            initialize_database(database_path)
+            save_order(database_path, {
+                "id": "DH-XOA",
+                "status": "completed",
+                "created_at": "2026-01-01T00:00:00+00:00",
+            })
+
+            self.assertTrue(delete_order(database_path, "DH-XOA"))
+            self.assertIsNone(get_order(database_path, "DH-XOA"))
+            self.assertFalse(delete_order(database_path, "DH-XOA"))
 
 
 if __name__ == "__main__":

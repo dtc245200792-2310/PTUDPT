@@ -14,6 +14,7 @@ from starlette.concurrency import run_in_threadpool
 from app.domain import advance_order, calculate_total, utc_now
 from app.messaging import declare_messaging, publish_order
 from app.storage import (
+    delete_order,
     get_order as read_order,
     initialize_database,
     list_orders as read_orders,
@@ -98,9 +99,34 @@ async def list_orders(search: str = "", status: str = ""):
     return await run_in_threadpool(read_orders, DATABASE_PATH, search, status)
 
 
+@app.get("/orders/stats")
+async def order_stats():
+    orders = await run_in_threadpool(read_orders, DATABASE_PATH)
+    by_status = {status: 0 for status in ("pending", "processing", "completed", "failed")}
+    total_value = 0.0
+    for order in orders:
+        status = order.get("status")
+        if status in by_status:
+            by_status[status] += 1
+        total_value += float(order.get("total", 0) or 0)
+    return {
+        "total": len(orders),
+        "total_value": round(total_value, 2),
+        "by_status": by_status,
+    }
+
+
 @app.get("/orders/{order_id}")
 async def get_order(order_id: str):
     order = await run_in_threadpool(read_order, DATABASE_PATH, order_id)
     if not order:
         raise HTTPException(status_code=404, detail="Không tìm thấy đơn hàng")
     return order
+
+
+@app.delete("/orders/{order_id}", status_code=204)
+async def remove_order(order_id: str):
+    deleted = await run_in_threadpool(delete_order, DATABASE_PATH, order_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Không tìm thấy đơn hàng")
+    return None
