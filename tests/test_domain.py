@@ -1,6 +1,6 @@
 import unittest
 
-from app.domain import advance_order, calculate_total
+from app.domain import advance_order, calculate_total, set_order_status
 
 
 class OrderDomainTests(unittest.TestCase):
@@ -27,6 +27,16 @@ class OrderDomainTests(unittest.TestCase):
         advance_order(order, "failed")
         with self.assertRaises(ValueError):
             advance_order(order, "completed")
+
+    def test_sets_order_status_for_kanban_moves(self):
+        order = {"status": "pending", "timeline": []}
+        set_order_status(order, "completed")
+        self.assertEqual(order["status"], "completed")
+        self.assertEqual(order["timeline"][-1]["status"], "completed")
+
+    def test_rejects_unknown_kanban_status(self):
+        with self.assertRaises(ValueError):
+            set_order_status({"status": "pending", "timeline": []}, "unknown")
 
 
 if __name__ == "__main__":

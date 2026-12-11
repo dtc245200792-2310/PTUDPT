@@ -35,3 +35,16 @@ def advance_order(order: dict, status: str) -> dict:
     order["updated_at"] = utc_now()
     order["timeline"].append({"status": status, "at": order["updated_at"]})
     return order
+
+
+def set_order_status(order: dict, status: str) -> dict:
+    if status not in ORDER_STATUSES:
+        raise ValueError(f"Trạng thái không hợp lệ: {status}")
+    if order["status"] == status:
+        return order
+    order["status"] = status
+    order["updated_at"] = utc_now()
+    if "timeline" not in order:
+        order["timeline"] = []
+    order["timeline"].append({"status": status, "at": order["updated_at"]})
+    return order

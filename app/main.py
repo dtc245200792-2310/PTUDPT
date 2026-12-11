@@ -11,8 +11,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
-from app.domain import advance_order, calculate_total, utc_now
-from app.messaging import declare_messaging, publish_order
+from app.domain import advance_order, calculate_total, set_order_status, utc_now
+from app.messaging import declare_messaging, publish_order, publish_status
 from app.storage import (
     delete_order,
     get_order as read_order,
@@ -60,6 +60,10 @@ class OrderRequest(BaseModel):
     customer_name: str = Field(min_length=1, max_length=100)
     customer_email: str = Field(min_length=3, max_length=254)
     items: Annotated[list[OrderItem], Field(min_length=1, max_length=20)]
+
+
+class StatusRequest(BaseModel):
+    status: str
 
 
 @app.get("/")
@@ -130,3 +134,20 @@ async def remove_order(order_id: str):
     if not deleted:
         raise HTTPException(status_code=404, detail="Không tìm thấy đơn hàng")
     return None
+
+
+@app.patch("/orders/{order_id}/status")
+async def update_order_status(order_id: str, payload: StatusRequest, request: Request):
+    order = await run_in_threadpool(read_order, DATABASE_PATH, order_id)
+    if not order:
+        raise HTTPException(status_code=404, detail="Không tìm thấy đơn hàng")
+    try:
+        order = set_order_status(order, payload.status)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+    await run_in_threadpool(save_order, DATABASE_PATH, order)
+    try:
+        await publish_status(request.app.state.rabbit_channel, order)
+    except Exception:
+        pass
+    return order

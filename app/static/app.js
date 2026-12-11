@@ -14,6 +14,7 @@ let selectedOrder = null;
 let notificationConnection = null;
 let toastTimer;
 let searchTimer;
+let currentView = "table";
 
 const money = (amount) => new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND", maximumFractionDigits: 0 }).format(amount);
 const dateTime = (value) => new Intl.DateTimeFormat("vi-VN", { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
@@ -80,6 +81,7 @@ async function loadOrders() {
     const query = params.toString();
     orders = await request(`/orders${query ? `?${query}` : ""}`);
     renderOrders();
+    if (currentView === "kanban") renderKanban();
   } catch (error) {
     document.querySelector("#result-count").textContent = "Không thể tải dữ liệu đơn hàng";
     showToast(error.message, true);
@@ -312,3 +314,91 @@ document.querySelector("#clear-filter").addEventListener("click", () => {
   document.querySelector("#status-filter").value = "";
   loadOrders();
 });
+
+function renderKanban() {
+  const board = document.querySelector("#kanban-board");
+  board.replaceChildren();
+  const statuses = ["pending", "processing", "completed", "failed"];
+
+  for (const status of statuses) {
+    const column = node("section", "kanban-column");
+    column.dataset.status = status;
+
+    const columnOrders = orders.filter((order) => order.status === status);
+    const header = node("header", "kanban-column-header");
+    header.append(node("strong", "", STATUS_LABELS[status]), node("span", "kanban-count", String(columnOrders.length)));
+    const cards = node("div", "kanban-cards");
+    cards.dataset.status = status;
+
+    column.addEventListener("dragover", (event) => {
+      event.preventDefault();
+      column.classList.add("drag-over");
+    });
+    column.addEventListener("dragleave", () => column.classList.remove("drag-over"));
+    column.addEventListener("drop", async (event) => {
+      event.preventDefault();
+      column.classList.remove("drag-over");
+      const orderId = event.dataTransfer.getData("text/plain");
+      if (!orderId) return;
+      await moveOrder(orderId, status);
+    });
+
+    if (!columnOrders.length) cards.append(node("div", "kanban-empty", "Kéo thẻ vào đây"));
+    for (const order of columnOrders) {
+      const card = node("article", "kanban-card");
+      card.draggable = true;
+      card.dataset.orderId = order.id;
+      card.append(node("span", "kanban-card-id", order.id), node("strong", "", order.customer_name));
+      const meta = node("div", "kanban-card-meta");
+      meta.append(node("span", "", dateOnly(order.created_at)), node("strong", "", money(order.total)));
+      card.append(meta);
+      card.addEventListener("dragstart", (event) => {
+        card.classList.add("dragging");
+        event.dataTransfer.effectAllowed = "move";
+        event.dataTransfer.setData("text/plain", order.id);
+      });
+      card.addEventListener("dragend", () => card.classList.remove("dragging"));
+      card.addEventListener("click", () => openDetails(order.id));
+      cards.append(card);
+    }
+
+    column.append(header, cards);
+    board.append(column);
+  }
+}
+
+async function moveOrder(orderId, status) {
+  const order = orders.find((item) => item.id === orderId);
+  if (!order || order.status === status) return;
+  try {
+    await request(`/orders/${encodeURIComponent(orderId)}/status`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status }),
+    });
+    showToast(`${orderId}: ${STATUS_LABELS[status]}`);
+    await Promise.all([loadOrders(), loadStats()]);
+  } catch (error) {
+    showToast(error.message, true);
+    renderKanban();
+  }
+}
+
+function setView(view) {
+  currentView = view;
+  const board = document.querySelector("#kanban-board");
+  const table = document.querySelector(".table-wrap");
+  const tableButton = document.querySelector("#table-view");
+  const kanbanButton = document.querySelector("#kanban-view");
+  const kanbanActive = view === "kanban";
+  board.hidden = !kanbanActive;
+  table.hidden = kanbanActive;
+  tableButton.classList.toggle("active", !kanbanActive);
+  kanbanButton.classList.toggle("active", kanbanActive);
+  tableButton.setAttribute("aria-pressed", String(!kanbanActive));
+  kanbanButton.setAttribute("aria-pressed", String(kanbanActive));
+  if (kanbanActive) renderKanban();
+}
+
+document.querySelector("#table-view").addEventListener("click", () => setView("table"));
+document.querySelector("#kanban-view").addEventListener("click", () => setView("kanban"));

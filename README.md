@@ -39,6 +39,7 @@ Mở [http://localhost:8000](http://localhost:8000). SignalR hub chạy tại `h
 - `GET /orders/{id}`: lấy chi tiết và timeline của đơn.
 - `GET /orders/stats`: thống kê số đơn theo trạng thái và tổng giá trị đơn hàng.
 - `DELETE /orders/{id}`: xóa một đơn khỏi cơ sở dữ liệu.
+- `PATCH /orders/{id}/status`: thay đổi trạng thái đơn khi kéo thẻ trong bảng Kanban.
 
 Tài liệu OpenAPI có tại `/docs`.
 
