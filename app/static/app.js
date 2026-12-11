@@ -253,14 +253,9 @@ function updateFormTotal() {
   document.querySelector("#form-total").textContent = money(total);
 }
 
-document.querySelector("#open-create").addEventListener("click", () => createDialog.showModal());
-document.querySelectorAll(".close-dialog").forEach((button) => button.addEventListener("click", () => createDialog.close()));
-document.querySelector("#add-item").addEventListener("click", () => {
-  if (itemList.children.length >= 20) return showToast("Mỗi đơn hàng tối đa 20 sản phẩm.", true);
-  addItemRow();
-});
-document.querySelector("#refresh-orders").addEventListener("click", () => Promise.all([loadOrders(), loadStats()]));
-document.querySelector("#export-orders").addEventListener("click", exportOrders);
+document.querySelector("#open-create")?.addEventListener("click", () => createDialog.showModal());
+document.querySelector("#refresh-orders")?.addEventListener("click", () => Promise.all([loadOrders(), loadStats()]));
+document.querySelector("#export-orders")?.addEventListener("click", exportOrders);
 document.querySelector(".close-detail").addEventListener("click", () => detailDialog.close());
 detailDialog.addEventListener("click", (event) => { if (event.target === detailDialog) detailDialog.close(); });
 createDialog.addEventListener("click", (event) => { if (event.target === createDialog) createDialog.close(); });
@@ -296,6 +291,12 @@ document.querySelector("#create-form").addEventListener("submit", async (event) 
   } finally {
     submit.disabled = false;
   }
+});
+
+document.querySelectorAll(".close-dialog").forEach((button) => button.addEventListener("click", () => createDialog.close()));
+document.querySelector("#add-item")?.addEventListener("click", () => {
+  if (itemList.children.length >= 20) return showToast("Mỗi đơn hàng tối đa 20 sản phẩm.", true);
+  addItemRow();
 });
 
 addItemRow();
@@ -384,21 +385,47 @@ async function moveOrder(orderId, status) {
   }
 }
 
+function activateNav(action) {
+  document.querySelectorAll("[data-nav]").forEach((item) => {
+    item.classList.toggle("active", item.dataset.nav === action);
+  });
+}
+
 function setView(view) {
   currentView = view;
   const board = document.querySelector("#kanban-board");
   const table = document.querySelector(".table-wrap");
-  const tableButton = document.querySelector("#table-view");
-  const kanbanButton = document.querySelector("#kanban-view");
   const kanbanActive = view === "kanban";
   board.hidden = !kanbanActive;
   table.hidden = kanbanActive;
-  tableButton.classList.toggle("active", !kanbanActive);
-  kanbanButton.classList.toggle("active", kanbanActive);
-  tableButton.setAttribute("aria-pressed", String(!kanbanActive));
-  kanbanButton.setAttribute("aria-pressed", String(kanbanActive));
+
+  activateNav(kanbanActive ? "kanban" : "orders");
+
+  const heading = document.querySelector(".page-heading h1");
+  heading.textContent = kanbanActive ? "Bảng Kanban đơn hàng" : "Danh sách đơn hàng";
+  document.querySelector("#orders-title").textContent = kanbanActive ? "Bảng Kanban" : "Danh sách đơn";
+  document.querySelector(".breadcrumb strong").textContent = kanbanActive ? "Kanban" : "Đơn hàng";
   if (kanbanActive) renderKanban();
 }
 
-document.querySelector("#table-view").addEventListener("click", () => setView("table"));
-document.querySelector("#kanban-view").addEventListener("click", () => setView("kanban"));
+document.querySelectorAll("[data-nav]").forEach((item) => {
+  item.onclick = (event) => {
+    event.preventDefault();
+    const action = item.dataset.nav;
+    activateNav(action);
+
+    if (action === "orders") {
+      setView("table");
+    } else if (action === "kanban") {
+      setView("kanban");
+    } else if (action === "create") {
+      createDialog.showModal();
+    } else if (action === "stats") {
+      document.querySelector(".stats-grid")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    } else if (action === "refresh") {
+      Promise.all([loadOrders(), loadStats()]).then(() => showToast("Đã làm mới dữ liệu."));
+    } else if (action === "export") {
+      exportOrders();
+    }
+  };
+});

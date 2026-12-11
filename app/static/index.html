@@ -10,7 +10,7 @@
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="/static/styles.css" />
     <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.7/signalr.min.js" defer></script>
-    <script src="/static/app.js" defer></script>
+    <script src="/static/app.js?v=20261211-sidebar" defer></script>
   </head>
   <body>
     <div class="app-shell">
@@ -20,7 +20,12 @@
           <span>Mạch Đơn<span class="brand-period">.</span></span>
         </a>
         <nav class="side-nav" aria-label="Điều hướng chính">
-          <a class="nav-item active" href="#orders"><span class="nav-icon">▤</span>Đơn hàng</a>
+          <button class="nav-item active" type="button" data-nav="orders"><span class="nav-icon">▤</span>Danh sách đơn</button>
+          <button class="nav-item" type="button" data-nav="kanban"><span class="nav-icon">▦</span>Bảng Kanban</button>
+          <button class="nav-item" type="button" data-nav="create"><span class="nav-icon">＋</span>Tạo đơn hàng</button>
+          <button class="nav-item" type="button" data-nav="stats"><span class="nav-icon">▥</span>Thống kê</button>
+          <button class="nav-item" type="button" data-nav="refresh"><span class="nav-icon">↻</span>Làm mới</button>
+          <button class="nav-item" type="button" data-nav="export"><span class="nav-icon">⇩</span>Xuất CSV</button>
         </nav>
         <div class="sidebar-bottom">
           <div class="system-status"><span class="online-dot"></span><span><strong>Dịch vụ đơn hàng</strong><small>API · RabbitMQ · SignalR</small></span></div>
@@ -34,11 +39,10 @@
 
         <section class="page-heading">
           <div><p class="eyebrow">ĐƠN HÀNG</p><h1>Danh sách đơn hàng</h1><p class="heading-copy">Theo dõi quá trình xử lý và trạng thái mới nhất.</p></div>
-          <button class="primary-button" id="open-create" type="button"><span aria-hidden="true">＋</span> Tạo đơn hàng</button>
         </section>
 
         <section class="orders-section" aria-labelledby="orders-title">
-          <div class="section-heading"><div><div class="section-title-line"><h2 id="orders-title">Danh sách đơn</h2><span class="live-label"><span class="online-dot"></span> Cập nhật trực tiếp</span></div><p class="section-subtitle">Thông tin mới nhất từ hàng đợi xử lý</p></div><div class="section-actions"><div class="view-switch" aria-label="Chế độ hiển thị"><button class="view-button active" id="table-view" type="button" aria-pressed="true">Danh sách</button><button class="view-button" id="kanban-view" type="button" aria-pressed="false">Kanban</button></div><button class="text-button" id="export-orders" type="button"><span aria-hidden="true">⇩</span> Xuất CSV</button><button class="text-button" id="refresh-orders" type="button" title="Làm mới danh sách"><span aria-hidden="true">↻</span> Làm mới</button></div></div>
+          <div class="section-heading"><div><div class="section-title-line"><h2 id="orders-title">Danh sách đơn</h2><span class="live-label"><span class="online-dot"></span> Cập nhật trực tiếp</span></div><p class="section-subtitle">Thông tin mới nhất từ hàng đợi xử lý</p></div></div>
           <div class="order-toolbar"><label class="search-box"><span aria-hidden="true">⌕</span><input id="order-search" type="search" placeholder="Tìm mã đơn, khách hàng hoặc email" autocomplete="off" /></label><label class="status-filter"><span>Trạng thái</span><select id="status-filter"><option value="">Tất cả</option><option value="pending">Đang chờ</option><option value="processing">Đang xử lý</option><option value="completed">Hoàn thành</option><option value="failed">Thất bại</option></select></label><button class="clear-filter" id="clear-filter" type="button">Xóa bộ lọc</button></div>
           <div class="kanban-board" id="kanban-board" hidden></div>
           <div class="table-wrap"><table><thead><tr><th>MÃ ĐƠN</th><th>KHÁCH HÀNG</th><th>NGÀY TẠO</th><th>TỔNG TIỀN</th><th>TRẠNG THÁI</th></tr></thead><tbody id="orders-body"></tbody></table><div class="empty-state" id="empty-state" hidden><span class="empty-mark">○</span><strong>Chưa có đơn hàng</strong><span>Tạo đơn hàng đầu tiên để bắt đầu xử lý.</span></div></div>
