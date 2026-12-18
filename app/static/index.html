@@ -8,12 +8,28 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="/static/styles.css" />
+    <link rel="stylesheet" href="/static/styles.css?v=20261218-create" />
     <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.7/signalr.min.js" defer></script>
-    <script src="/static/app.js?v=20261211-sidebar" defer></script>
+    <script src="/static/app.js?v=20261218-auth" defer></script>
   </head>
   <body>
-    <div class="app-shell">
+    <div class="auth-screen" id="auth-screen">
+      <div class="auth-card">
+        <div class="auth-brand"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span><strong>Mạch Đơn<span class="brand-period">.</span></strong></div>
+        <h1 id="auth-title">Đăng nhập</h1>
+        <p id="auth-copy">Đăng nhập để truy cập hệ thống đơn hàng.</p>
+        <form id="auth-form">
+          <label class="field"><span>Tên đăng nhập</span><input id="auth-username" name="username" required minlength="3" maxlength="50" autocomplete="username" /></label>
+          <label class="field" id="display-name-field" hidden><span>Tên hiển thị</span><input id="auth-display-name" name="display_name" maxlength="100" autocomplete="name" /></label>
+          <label class="field"><span>Mật khẩu</span><input id="auth-password" name="password" type="password" required minlength="6" maxlength="128" autocomplete="current-password" /></label>
+          <button class="primary-button auth-submit" type="submit" id="auth-submit">Đăng nhập</button>
+        </form>
+        <p class="auth-switch" id="auth-switch"><span>Chưa có tài khoản?</span> <button type="button" id="auth-mode-button">Tạo tài khoản quản trị</button></p>
+        <div class="auth-error" id="auth-error" hidden></div>
+      </div>
+    </div>
+
+    <div class="app-shell" id="app-shell" hidden>
       <aside class="sidebar">
         <a class="brand" href="/" aria-label="Mạch Đơn, trang chủ">
           <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
@@ -22,12 +38,14 @@
         <nav class="side-nav" aria-label="Điều hướng chính">
           <button class="nav-item active" type="button" data-nav="orders"><span class="nav-icon">▤</span>Danh sách đơn</button>
           <button class="nav-item" type="button" data-nav="kanban"><span class="nav-icon">▦</span>Bảng Kanban</button>
-          <button class="nav-item" type="button" data-nav="create"><span class="nav-icon">＋</span>Tạo đơn hàng</button>
           <button class="nav-item" type="button" data-nav="stats"><span class="nav-icon">▥</span>Thống kê</button>
           <button class="nav-item" type="button" data-nav="refresh"><span class="nav-icon">↻</span>Làm mới</button>
           <button class="nav-item" type="button" data-nav="export"><span class="nav-icon">⇩</span>Xuất CSV</button>
         </nav>
         <div class="sidebar-bottom">
+          <div class="user-card"><span class="user-avatar" id="user-avatar">A</span><span><strong id="user-name">Tài khoản</strong><small id="user-role">Quản trị viên</small></span></div>
+          <button class="account-button" id="change-password-button" type="button">Đổi mật khẩu</button>
+          <button class="account-button logout-button" id="logout-button" type="button">Đăng xuất</button>
           <div class="system-status"><span class="online-dot"></span><span><strong>Dịch vụ đơn hàng</strong><small>API · RabbitMQ · SignalR</small></span></div>
         </div>
       </aside>
@@ -39,6 +57,7 @@
 
         <section class="page-heading">
           <div><p class="eyebrow">ĐƠN HÀNG</p><h1>Danh sách đơn hàng</h1><p class="heading-copy">Theo dõi quá trình xử lý và trạng thái mới nhất.</p></div>
+          <button class="primary-button page-create-button" id="open-create" type="button"><span aria-hidden="true">＋</span> Tạo đơn hàng</button>
         </section>
 
         <section class="orders-section" aria-labelledby="orders-title">
@@ -75,6 +94,17 @@
       <div class="detail-block"><h3>Thông tin giao dịch</h3><div class="detail-customer"><div><span>Khách hàng</span><strong id="detail-customer"></strong></div><div><span>Email</span><strong id="detail-email"></strong></div></div><div class="detail-items" id="detail-items"></div><div class="detail-total"><span>Tổng thanh toán</span><strong id="detail-total"></strong></div></div>
       <div class="detail-meta"><span>Ngày tạo</span><strong id="detail-created"></strong></div>
       <div class="detail-actions"><button class="danger-button" id="delete-order" type="button">Xóa đơn hàng</button></div>
+    </dialog>
+
+    <dialog class="modal password-modal" id="password-dialog">
+      <form id="password-form">
+        <div class="modal-header"><div><p class="eyebrow">TÀI KHOẢN</p><h2>Đổi mật khẩu</h2></div><button class="icon-button close-password" type="button" aria-label="Đóng">×</button></div>
+        <div class="form-grid password-fields">
+          <label class="field"><span>Mật khẩu hiện tại</span><input name="old_password" type="password" required minlength="6" /></label>
+          <label class="field"><span>Mật khẩu mới</span><input name="new_password" type="password" required minlength="6" /></label>
+        </div>
+        <div class="modal-actions"><button class="secondary-button close-password" type="button">Hủy</button><button class="primary-button" type="submit">Cập nhật</button></div>
+      </form>
     </dialog>
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>

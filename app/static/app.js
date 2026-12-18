@@ -15,6 +15,8 @@ let notificationConnection = null;
 let toastTimer;
 let searchTimer;
 let currentView = "table";
+let currentUser = null;
+let authMode = "login";
 
 const money = (amount) => new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND", maximumFractionDigits: 0 }).format(amount);
 const dateTime = (value) => new Intl.DateTimeFormat("vi-VN", { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
@@ -429,3 +431,100 @@ document.querySelectorAll("[data-nav]").forEach((item) => {
     }
   };
 });
+
+const authScreen = document.querySelector("#auth-screen");
+const appShell = document.querySelector("#app-shell");
+const authForm = document.querySelector("#auth-form");
+
+function setAuthMode(mode) {
+  authMode = mode;
+  const register = mode === "register";
+  document.querySelector("#auth-title").textContent = register ? "Tạo tài khoản quản trị" : "Đăng nhập";
+  document.querySelector("#auth-copy").textContent = register ? "Tài khoản đầu tiên sẽ có quyền quản trị toàn hệ thống." : "Đăng nhập để truy cập hệ thống đơn hàng.";
+  document.querySelector("#auth-submit").textContent = register ? "Tạo tài khoản" : "Đăng nhập";
+  document.querySelector("#display-name-field").hidden = !register;
+  document.querySelector("#auth-password").autocomplete = register ? "new-password" : "current-password";
+  document.querySelector("#auth-switch").hidden = register;
+}
+
+function showApp(user) {
+  currentUser = user;
+  authScreen.hidden = true;
+  appShell.hidden = false;
+  document.querySelector("#user-name").textContent = user.display_name;
+  document.querySelector("#user-role").textContent = user.role === "admin" ? "Quản trị viên" : "Nhân viên";
+  document.querySelector("#user-avatar").textContent = (user.display_name || user.username).charAt(0).toUpperCase() || "U";
+  document.querySelector("#delete-order").hidden = user.role !== "admin";
+}
+
+async function checkAuth() {
+  try {
+    const user = await request("/auth/me");
+    showApp(user);
+    await Promise.all([loadOrders(), loadStats()]);
+    connectNotifications();
+  } catch {
+    authScreen.hidden = false;
+    appShell.hidden = true;
+  }
+}
+
+authForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const submit = document.querySelector("#auth-submit");
+  const errorBox = document.querySelector("#auth-error");
+  const data = new FormData(authForm);
+  const payload = {
+    username: data.get("username").trim(),
+    password: data.get("password"),
+    display_name: data.get("display_name")?.trim() || "",
+  };
+  submit.disabled = true;
+  errorBox.hidden = true;
+  try {
+    const user = await request(authMode === "register" ? "/auth/register" : "/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    showApp(user);
+    authForm.reset();
+    await Promise.all([loadOrders(), loadStats()]);
+    connectNotifications();
+  } catch (error) {
+    errorBox.textContent = error.message;
+    errorBox.hidden = false;
+  } finally {
+    submit.disabled = false;
+  }
+});
+
+document.querySelector("#auth-mode-button").addEventListener("click", () => setAuthMode("register"));
+
+document.querySelector("#logout-button").addEventListener("click", async () => {
+  await request("/auth/logout", { method: "POST" });
+  location.reload();
+});
+
+const passwordDialog = document.querySelector("#password-dialog");
+document.querySelector("#change-password-button").addEventListener("click", () => passwordDialog.showModal());
+document.querySelectorAll(".close-password").forEach((button) => button.addEventListener("click", () => passwordDialog.close()));
+document.querySelector("#password-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const data = new FormData(event.currentTarget);
+  try {
+    await request("/auth/password", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ old_password: data.get("old_password"), new_password: data.get("new_password") }),
+    });
+    event.currentTarget.reset();
+    passwordDialog.close();
+    showToast("Đã đổi mật khẩu.");
+  } catch (error) {
+    showToast(error.message, true);
+  }
+});
+
+setAuthMode("login");
+checkAuth();

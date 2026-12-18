@@ -1,11 +1,14 @@
 import asyncio
+import hashlib
 import os
+import secrets
 from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
 from typing import Annotated
 from uuid import uuid4
 
 import aio_pika
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -14,8 +17,15 @@ from starlette.concurrency import run_in_threadpool
 from app.domain import advance_order, calculate_total, set_order_status, utc_now
 from app.messaging import declare_messaging, publish_order, publish_status
 from app.storage import (
+    change_user_password,
+    count_users,
+    create_session,
+    create_user,
     delete_order,
+    delete_session,
     get_order as read_order,
+    get_session_user,
+    get_user_by_username,
     initialize_database,
     list_orders as read_orders,
     save_order,
@@ -66,6 +76,56 @@ class StatusRequest(BaseModel):
     status: str
 
 
+class AuthRequest(BaseModel):
+    username: str = Field(min_length=3, max_length=50)
+    password: str = Field(min_length=6, max_length=128)
+    display_name: str = Field(default="", max_length=100)
+
+
+class PasswordRequest(BaseModel):
+    old_password: str = Field(min_length=6, max_length=128)
+    new_password: str = Field(min_length=6, max_length=128)
+
+
+SESSION_COOKIE = "mach_don_session"
+
+
+def hash_password(password: str, salt: str | None = None) -> str:
+    salt = salt or secrets.token_hex(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt.encode(), 120_000).hex()
+    return f"pbkdf2_sha256${salt}${digest}"
+
+
+def verify_password(password: str, password_hash: str) -> bool:
+    try:
+        algorithm, salt, expected = password_hash.split("$", 2)
+        if algorithm != "pbkdf2_sha256":
+            return False
+        actual = hashlib.pbkdf2_hmac("sha256", password.encode(), salt.encode(), 120_000).hex()
+        return secrets.compare_digest(actual, expected)
+    except ValueError:
+        return False
+
+
+def require_user(request: Request) -> dict:
+    token = request.cookies.get(SESSION_COOKIE)
+    if not token:
+        raise HTTPException(status_code=401, detail="Bạn cần đăng nhập")
+    user = get_session_user(DATABASE_PATH, token)
+    if not user:
+        raise HTTPException(status_code=401, detail="Phiên đăng nhập đã hết hạn")
+    if datetime.fromisoformat(user["expires_at"]) <= datetime.now(timezone.utc):
+        raise HTTPException(status_code=401, detail="Phiên đăng nhập đã hết hạn")
+    return user
+
+
+def require_admin(request: Request) -> dict:
+    user = require_user(request)
+    if user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Chức năng chỉ dành cho quản trị viên")
+    return user
+
+
 @app.get("/")
 async def home():
     return FileResponse(os.path.join(STATIC_DIR, "index.html"))
@@ -73,6 +133,7 @@ async def home():
 
 @app.post("/orders", status_code=201)
 async def create_order(payload: OrderRequest, request: Request):
+    require_user(request)
     now = utc_now()
     items = [item.model_dump() for item in payload.items]
     order = {
@@ -97,14 +158,16 @@ async def create_order(payload: OrderRequest, request: Request):
 
 
 @app.get("/orders")
-async def list_orders(search: str = "", status: str = ""):
+async def list_orders(request: Request, search: str = "", status: str = ""):
+    require_user(request)
     if status and status not in ("pending", "processing", "completed", "failed"):
         raise HTTPException(status_code=400, detail="Trạng thái lọc không hợp lệ")
     return await run_in_threadpool(read_orders, DATABASE_PATH, search, status)
 
 
 @app.get("/orders/stats")
-async def order_stats():
+async def order_stats(request: Request):
+    require_user(request)
     orders = await run_in_threadpool(read_orders, DATABASE_PATH)
     by_status = {status: 0 for status in ("pending", "processing", "completed", "failed")}
     total_value = 0.0
@@ -121,7 +184,8 @@ async def order_stats():
 
 
 @app.get("/orders/{order_id}")
-async def get_order(order_id: str):
+async def get_order(order_id: str, request: Request):
+    require_user(request)
     order = await run_in_threadpool(read_order, DATABASE_PATH, order_id)
     if not order:
         raise HTTPException(status_code=404, detail="Không tìm thấy đơn hàng")
@@ -129,7 +193,8 @@ async def get_order(order_id: str):
 
 
 @app.delete("/orders/{order_id}", status_code=204)
-async def remove_order(order_id: str):
+async def remove_order(order_id: str, request: Request):
+    require_admin(request)
     deleted = await run_in_threadpool(delete_order, DATABASE_PATH, order_id)
     if not deleted:
         raise HTTPException(status_code=404, detail="Không tìm thấy đơn hàng")
@@ -138,6 +203,7 @@ async def remove_order(order_id: str):
 
 @app.patch("/orders/{order_id}/status")
 async def update_order_status(order_id: str, payload: StatusRequest, request: Request):
+    require_user(request)
     order = await run_in_threadpool(read_order, DATABASE_PATH, order_id)
     if not order:
         raise HTTPException(status_code=404, detail="Không tìm thấy đơn hàng")
@@ -151,3 +217,56 @@ async def update_order_status(order_id: str, payload: StatusRequest, request: Re
     except Exception:
         pass
     return order
+
+
+@app.post("/auth/register")
+async def register(payload: AuthRequest, response: Response):
+    username = payload.username.strip().lower()
+    if not username.replace("_", "").replace("-", "").isalnum():
+        raise HTTPException(status_code=400, detail="Tên đăng nhập chỉ gồm chữ, số, '-' hoặc '_'")
+    if await run_in_threadpool(count_users, DATABASE_PATH):
+        raise HTTPException(status_code=403, detail="Đã có tài khoản trong hệ thống. Hãy đăng nhập.")
+    display_name = payload.display_name.strip() or username
+    user = await run_in_threadpool(create_user, DATABASE_PATH, username, display_name, hash_password(payload.password), "admin", utc_now())
+    token = secrets.token_urlsafe(32)
+    expires = datetime.now(timezone.utc) + timedelta(days=7)
+    await run_in_threadpool(create_session, DATABASE_PATH, token, user["id"], expires.isoformat())
+    response.set_cookie(SESSION_COOKIE, token, httponly=True, samesite="lax", max_age=7 * 24 * 60 * 60)
+    return user
+
+
+@app.post("/auth/login")
+async def login(payload: AuthRequest, response: Response):
+    user = await run_in_threadpool(get_user_by_username, DATABASE_PATH, payload.username)
+    if not user or not verify_password(payload.password, user["password_hash"]):
+        raise HTTPException(status_code=401, detail="Sai tên đăng nhập hoặc mật khẩu")
+    token = secrets.token_urlsafe(32)
+    expires = datetime.now(timezone.utc) + timedelta(days=7)
+    await run_in_threadpool(create_session, DATABASE_PATH, token, user["id"], expires.isoformat())
+    response.set_cookie(SESSION_COOKIE, token, httponly=True, samesite="lax", max_age=7 * 24 * 60 * 60)
+    return {"id": user["id"], "username": user["username"], "display_name": user["display_name"], "role": user["role"]}
+
+
+@app.post("/auth/logout")
+async def logout(request: Request, response: Response):
+    token = request.cookies.get(SESSION_COOKIE)
+    if token:
+        await run_in_threadpool(delete_session, DATABASE_PATH, token)
+    response.delete_cookie(SESSION_COOKIE)
+    return {"ok": True}
+
+
+@app.get("/auth/me")
+async def auth_me(request: Request):
+    user = require_user(request)
+    return {"id": user["id"], "username": user["username"], "display_name": user["display_name"], "role": user["role"]}
+
+
+@app.post("/auth/password")
+async def update_password(payload: PasswordRequest, request: Request):
+    user = require_user(request)
+    account = await run_in_threadpool(get_user_by_username, DATABASE_PATH, user["username"])
+    if not account or not verify_password(payload.old_password, account["password_hash"]):
+        raise HTTPException(status_code=400, detail="Mật khẩu hiện tại không đúng")
+    await run_in_threadpool(change_user_password, DATABASE_PATH, user["id"], hash_password(payload.new_password))
+    return {"ok": True}
