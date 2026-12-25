@@ -8,9 +8,9 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="/static/styles.css?v=20261218-create" />
+    <link rel="stylesheet" href="/static/styles.css?v=20261225-kanban" />
     <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.7/signalr.min.js" defer></script>
-    <script src="/static/app.js?v=20261218-auth" defer></script>
+    <script src="/static/app.js?v=20261225-kanban" defer></script>
   </head>
   <body>
     <div class="auth-screen" id="auth-screen">
@@ -73,6 +73,22 @@
           <article><span>Hoàn thành</span><strong id="stat-completed">0</strong></article>
           <article><span>Tổng giá trị</span><strong id="stat-value">0 ₫</strong></article>
         </section>
+        <section class="analytics-section" id="analytics-section" aria-label="Báo cáo đơn hàng" hidden>
+          <div class="analytics-toolbar">
+            <div><h2>Bảng thống kê theo thời gian</h2><p>Thu nhập chỉ tính từ đơn đã hoàn thành.</p></div>
+            <div class="analytics-filters">
+              <label class="period-filter"><span>Thống kê theo</span><select id="stats-period"><option value="day">Ngày</option><option value="month">Tháng</option><option value="year">Năm</option></select></label>
+              <label class="period-filter" id="stats-month-filter"><span>Trong tháng</span><input id="stats-month" type="month" /></label>
+              <label class="period-filter" id="stats-year-filter" hidden><span>Trong năm</span><select id="stats-year"></select></label>
+            </div>
+          </div>
+          <div class="analytics-metrics">
+            <article><span>Tổng đơn trong kỳ</span><strong id="analytics-total">0</strong></article>
+            <article><span>Đơn hoàn thành trong kỳ</span><strong id="analytics-completed">0</strong></article>
+            <article><span>Thu nhập trong kỳ</span><strong id="analytics-income">0 ₫</strong></article>
+          </div>
+          <div class="analytics-table-wrap"><table class="analytics-table"><thead><tr><th>THỜI GIAN</th><th>SỐ ĐƠN</th><th>ĐÃ HOÀN THÀNH</th><th>TỔNG THU NHẬP</th></tr></thead><tbody id="stats-body"></tbody></table><div class="analytics-empty" id="stats-empty" hidden>Không có đơn hàng trong khoảng thời gian đã chọn.</div></div>
+        </section>
         <footer class="page-footer"><span>MẠCH ĐƠN <span class="footer-separator">·</span> HỆ THỐNG XỬ LÝ PHÂN TÁN</span><span id="last-updated"></span></footer>
       </main>
     </div>
@@ -107,6 +123,6 @@
       </form>
     </dialog>
 
-    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <div class="toast" id="toast" role="status" aria-live="polite"><span id="toast-message"></span><button id="toast-action" type="button" hidden></button></div>
   </body>
 </html>

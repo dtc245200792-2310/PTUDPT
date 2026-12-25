@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
-from app.domain import advance_order, calculate_total, set_order_status, utc_now
+from app.domain import advance_order, calculate_total, set_order_status, summarize_orders, utc_now, undo_order_status
 from app.messaging import declare_messaging, publish_order, publish_status
 from app.storage import (
     change_user_password,
@@ -166,21 +166,12 @@ async def list_orders(request: Request, search: str = "", status: str = ""):
 
 
 @app.get("/orders/stats")
-async def order_stats(request: Request):
+async def order_stats(request: Request, period: str = "day"):
     require_user(request)
+    if period not in ("day", "month", "year"):
+        raise HTTPException(status_code=400, detail="Kỳ thống kê không hợp lệ")
     orders = await run_in_threadpool(read_orders, DATABASE_PATH)
-    by_status = {status: 0 for status in ("pending", "processing", "completed", "failed")}
-    total_value = 0.0
-    for order in orders:
-        status = order.get("status")
-        if status in by_status:
-            by_status[status] += 1
-        total_value += float(order.get("total", 0) or 0)
-    return {
-        "total": len(orders),
-        "total_value": round(total_value, 2),
-        "by_status": by_status,
-    }
+    return summarize_orders(orders, period)
 
 
 @app.get("/orders/{order_id}")
@@ -203,12 +194,12 @@ async def remove_order(order_id: str, request: Request):
 
 @app.patch("/orders/{order_id}/status")
 async def update_order_status(order_id: str, payload: StatusRequest, request: Request):
-    require_user(request)
+    user = require_user(request)
     order = await run_in_threadpool(read_order, DATABASE_PATH, order_id)
     if not order:
         raise HTTPException(status_code=404, detail="Không tìm thấy đơn hàng")
     try:
-        order = set_order_status(order, payload.status)
+        order = set_order_status(order, payload.status, user["display_name"])
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
     await run_in_threadpool(save_order, DATABASE_PATH, order)
@@ -270,3 +261,21 @@ async def update_password(payload: PasswordRequest, request: Request):
         raise HTTPException(status_code=400, detail="Mật khẩu hiện tại không đúng")
     await run_in_threadpool(change_user_password, DATABASE_PATH, user["id"], hash_password(payload.new_password))
     return {"ok": True}
+
+
+@app.post("/orders/{order_id}/undo")
+async def undo_order(order_id: str, request: Request):
+    user = require_user(request)
+    order = await run_in_threadpool(read_order, DATABASE_PATH, order_id)
+    if not order:
+        raise HTTPException(status_code=404, detail="Không tìm thấy đơn hàng")
+    try:
+        order = undo_order_status(order, user["display_name"])
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+    await run_in_threadpool(save_order, DATABASE_PATH, order)
+    try:
+        await publish_status(request.app.state.rabbit_channel, order)
+    except Exception:
+        pass
+    return order

@@ -17,6 +17,11 @@ let searchTimer;
 let currentView = "table";
 let currentUser = null;
 let authMode = "login";
+let statsPeriod = "day";
+const currentDate = new Date();
+let statsMonth = `${currentDate.getFullYear()}-${String(currentDate.getMonth() + 1).padStart(2, "0")}`;
+let statsYear = String(currentDate.getFullYear());
+let statsYearChoice = "all";
 
 const money = (amount) => new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND", maximumFractionDigits: 0 }).format(amount);
 const dateTime = (value) => new Intl.DateTimeFormat("vi-VN", { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
@@ -40,13 +45,17 @@ async function request(path, options) {
   return response.json();
 }
 
-function showToast(message, isError = false) {
+function showToast(message, isError = false, actionLabel = "", actionCallback = null) {
   const toast = document.querySelector("#toast");
-  toast.textContent = message;
+  document.querySelector("#toast-message").textContent = message;
+  const action = document.querySelector("#toast-action");
+  action.hidden = !actionLabel;
+  action.textContent = actionLabel;
+  action.onclick = actionCallback ? () => { actionCallback(); toast.classList.remove("visible"); } : null;
   toast.classList.toggle("error", isError);
   toast.classList.add("visible");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => toast.classList.remove("visible"), 3000);
+  toastTimer = setTimeout(() => toast.classList.remove("visible"), actionLabel ? 7000 : 3000);
 }
 
 function renderOrders() {
@@ -92,14 +101,77 @@ async function loadOrders() {
 
 async function loadStats() {
   try {
-    const stats = await request("/orders/stats");
+    const stats = await request(`/orders/stats?period=${statsPeriod}`);
     document.querySelector("#stat-total").textContent = stats.total;
     document.querySelector("#stat-pending").textContent = stats.by_status.pending || 0;
     document.querySelector("#stat-completed").textContent = stats.by_status.completed || 0;
     document.querySelector("#stat-value").textContent = money(stats.total_value);
+    renderStats(stats);
   } catch (error) {
     showToast(error.message, true);
   }
+}
+
+function renderStats(stats) {
+  const rows = document.querySelector("#stats-body");
+  rows.replaceChildren();
+  const monthFilter = document.querySelector("#stats-month-filter");
+  const yearFilter = document.querySelector("#stats-year-filter");
+  const monthInput = document.querySelector("#stats-month");
+  const yearSelect = document.querySelector("#stats-year");
+  monthFilter.hidden = statsPeriod !== "day";
+  yearFilter.hidden = statsPeriod === "day";
+
+  let periods = stats.periods;
+  if (statsPeriod === "day") {
+    monthInput.value = statsMonth;
+    periods = periods.filter((item) => item.period.startsWith(`${statsMonth}-`));
+  } else {
+    const years = [...new Set(stats.periods.map((item) => item.period.slice(0, 4)))];
+    if (!years.includes(String(currentDate.getFullYear()))) years.push(String(currentDate.getFullYear()));
+    years.sort((left, right) => right.localeCompare(left));
+    yearSelect.replaceChildren();
+    if (statsPeriod === "year") yearSelect.append(new Option("Tất cả các năm", "all"));
+    for (const year of years) yearSelect.append(new Option(year, year));
+
+    if (statsPeriod === "month") {
+      if (!years.includes(statsYear)) statsYear = years[0];
+      yearSelect.value = statsYear;
+      periods = periods.filter((item) => item.period.startsWith(`${statsYear}-`));
+    } else {
+      yearSelect.value = statsYearChoice;
+      if (statsYearChoice !== "all") periods = periods.filter((item) => item.period === statsYearChoice);
+    }
+  }
+
+  const totalOrders = periods.reduce((total, item) => total + item.orders, 0);
+  const completedOrders = periods.reduce((total, item) => total + item.completed_orders, 0);
+  const totalIncome = periods.reduce((total, item) => total + item.income, 0);
+  document.querySelector("#analytics-total").textContent = totalOrders;
+  document.querySelector("#analytics-completed").textContent = completedOrders;
+  document.querySelector("#analytics-income").textContent = money(totalIncome);
+  document.querySelector("#stats-empty").hidden = periods.length > 0;
+
+  for (const period of periods) {
+    const label = formatStatsPeriod(period.period);
+    const row = node("tr");
+    row.append(
+      node("td", "", label),
+      node("td", "", String(period.orders)),
+      node("td", "", String(period.completed_orders)),
+      node("td", "stats-income", money(period.income)),
+    );
+    rows.append(row);
+  }
+}
+
+function formatStatsPeriod(value) {
+  if (statsPeriod === "year") return value;
+  const date = new Date(`${value}${statsPeriod === "month" ? "-01" : ""}T00:00:00Z`);
+  const options = statsPeriod === "month"
+    ? { month: "short", year: "numeric", timeZone: "UTC" }
+    : { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" };
+  return new Intl.DateTimeFormat("vi-VN", options).format(date);
 }
 
 function exportOrders() {
@@ -134,6 +206,7 @@ function appendTimeline(order) {
     if (update) {
       const time = node("time", "", dateTime(update.at));
       copy.append(time);
+      if (update.actor) copy.append(node("small", "timeline-actor", `${update.action === "undo" ? "Hoàn tác bởi " : "Cập nhật bởi "}${update.actor}`));
     }
     entry.append(marker, copy);
     list.append(entry);
@@ -144,7 +217,10 @@ function appendTimeline(order) {
     const copy = node("div", "timeline-copy");
     copy.append(node("strong", "", STATUS_LABELS.failed));
     const update = order.timeline.find((item) => item.status === "failed");
-    if (update) copy.append(node("time", "", dateTime(update.at)));
+    if (update) {
+      copy.append(node("time", "", dateTime(update.at)));
+      if (update.actor) copy.append(node("small", "timeline-actor", `Cập nhật bởi ${update.actor}`));
+    }
     failed.append(copy);
     list.append(failed);
   }
@@ -186,7 +262,7 @@ async function connectNotifications() {
     .withAutomaticReconnect()
     .build();
   notificationConnection.on("OrderUpdated", async (updated) => {
-    await loadOrders();
+    await Promise.all([loadOrders(), loadStats()]);
     if (selectedOrder?.id === updated.id) {
       const previousStatus = selectedOrder.status;
       renderDetails(updated);
@@ -285,7 +361,7 @@ document.querySelector("#create-form").addEventListener("submit", async (event) 
     addItemRow();
     updateFormTotal();
     createDialog.close();
-    await loadOrders();
+    await Promise.all([loadOrders(), loadStats()]);
     showToast(`Đơn ${order.id} đã vào hàng đợi.`);
     await openDetails(order.id);
   } catch (error) {
@@ -373,17 +449,44 @@ function renderKanban() {
 async function moveOrder(orderId, status) {
   const order = orders.find((item) => item.id === orderId);
   if (!order || order.status === status) return;
+
+  const allowedMoves = {
+    pending: ["processing", "failed"],
+    processing: ["completed", "failed"],
+    completed: [],
+    failed: [],
+  };
+  if (!allowedMoves[order.status].includes(status)) {
+    showToast(`Không thể chuyển ${STATUS_LABELS[order.status]} sang ${STATUS_LABELS[status]}.`, true);
+    renderKanban();
+    return;
+  }
+  if (status === "failed" && !window.confirm(`Xác nhận đánh dấu đơn ${orderId} là thất bại?`)) {
+    renderKanban();
+    return;
+  }
+
   try {
     await request(`/orders/${encodeURIComponent(orderId)}/status`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ status }),
     });
-    showToast(`${orderId}: ${STATUS_LABELS[status]}`);
+    showToast(`${orderId}: ${STATUS_LABELS[status]}`, false, "Hoàn tác", () => undoOrder(orderId));
     await Promise.all([loadOrders(), loadStats()]);
   } catch (error) {
     showToast(error.message, true);
     renderKanban();
+  }
+}
+
+async function undoOrder(orderId) {
+  try {
+    await request(`/orders/${encodeURIComponent(orderId)}/undo`, { method: "POST" });
+    showToast(`Đã hoàn tác thay đổi trạng thái của ${orderId}.`);
+    await Promise.all([loadOrders(), loadStats()]);
+  } catch (error) {
+    showToast(error.message, true);
   }
 }
 
@@ -398,16 +501,23 @@ function setView(view) {
   const board = document.querySelector("#kanban-board");
   const table = document.querySelector(".table-wrap");
   const kanbanActive = view === "kanban";
+  const statsActive = view === "stats";
+  document.querySelector(".orders-section").hidden = statsActive;
+  document.querySelector(".stats-grid").hidden = statsActive;
+  document.querySelector("#analytics-section").hidden = !statsActive;
   board.hidden = !kanbanActive;
   table.hidden = kanbanActive;
 
-  activateNav(kanbanActive ? "kanban" : "orders");
+  activateNav(statsActive ? "stats" : kanbanActive ? "kanban" : "orders");
 
   const heading = document.querySelector(".page-heading h1");
-  heading.textContent = kanbanActive ? "Bảng Kanban đơn hàng" : "Danh sách đơn hàng";
+  heading.textContent = statsActive ? "Thống kê đơn hàng" : kanbanActive ? "Bảng Kanban đơn hàng" : "Danh sách đơn hàng";
+  document.querySelector(".page-heading .eyebrow").textContent = statsActive ? "BÁO CÁO" : "ĐƠN HÀNG";
+  document.querySelector(".heading-copy").textContent = statsActive ? "Theo dõi số đơn và thu nhập theo từng khoảng thời gian." : "Theo dõi quá trình xử lý và trạng thái mới nhất.";
   document.querySelector("#orders-title").textContent = kanbanActive ? "Bảng Kanban" : "Danh sách đơn";
-  document.querySelector(".breadcrumb strong").textContent = kanbanActive ? "Kanban" : "Đơn hàng";
+  document.querySelector(".breadcrumb strong").textContent = statsActive ? "Thống kê" : kanbanActive ? "Kanban" : "Đơn hàng";
   if (kanbanActive) renderKanban();
+  if (statsActive) loadStats();
 }
 
 document.querySelectorAll("[data-nav]").forEach((item) => {
@@ -423,13 +533,27 @@ document.querySelectorAll("[data-nav]").forEach((item) => {
     } else if (action === "create") {
       createDialog.showModal();
     } else if (action === "stats") {
-      document.querySelector(".stats-grid")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      setView("stats");
     } else if (action === "refresh") {
       Promise.all([loadOrders(), loadStats()]).then(() => showToast("Đã làm mới dữ liệu."));
     } else if (action === "export") {
       exportOrders();
     }
   };
+});
+
+document.querySelector("#stats-period").addEventListener("change", (event) => {
+  statsPeriod = event.target.value;
+  loadStats();
+});
+document.querySelector("#stats-month").addEventListener("change", (event) => {
+  statsMonth = event.target.value;
+  loadStats();
+});
+document.querySelector("#stats-year").addEventListener("change", (event) => {
+  if (statsPeriod === "month") statsYear = event.target.value;
+  else statsYearChoice = event.target.value;
+  loadStats();
 });
 
 const authScreen = document.querySelector("#auth-screen");
