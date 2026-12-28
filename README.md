@@ -52,3 +52,13 @@ python -m unittest discover -s tests
 Độ trễ trước trạng thái hoàn tất mặc định là 2 giây; chỉnh bằng `ORDER_STAGE_DELAY_SECONDS` trên worker.
 
 Giao diện hỗ trợ tìm kiếm, lọc trạng thái, làm mới trực tiếp, xuất danh sách CSV và xóa đơn từ hộp chi tiết.
+
+## Tính năng quản lý tài khoản
+
+- Quản trị viên có thể tạo, tìm kiếm, cập nhật vai trò/tên hiển thị, đặt lại mật khẩu và xóa tài khoản nhân viên trong giao diện.
+
+## API tài khoản
+
+- `GET /users`: danh sách tài khoản, hỗ trợ `search` và `role` (chỉ quản trị viên).
+- `POST /users`: tạo tài khoản nhân viên hoặc quản trị viên.
+- `PATCH /users/{id}`: cập nhật tên hiển thị, vai trò hoặc mật khẩu.

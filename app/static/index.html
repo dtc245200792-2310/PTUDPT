@@ -41,6 +41,7 @@
           <button class="nav-item" type="button" data-nav="stats"><span class="nav-icon">▥</span>Thống kê</button>
           <button class="nav-item" type="button" data-nav="refresh"><span class="nav-icon">↻</span>Làm mới</button>
           <button class="nav-item" type="button" data-nav="export"><span class="nav-icon">⇩</span>Xuất CSV</button>
+          <button class="nav-item" type="button" data-nav="accounts" id="accounts-nav" hidden><span class="nav-icon">♙</span>Quản lý tài khoản</button>
         </nav>
         <div class="sidebar-bottom">
           <div class="user-card"><span class="user-avatar" id="user-avatar">A</span><span><strong id="user-name">Tài khoản</strong><small id="user-role">Quản trị viên</small></span></div>
@@ -121,6 +122,15 @@
         </div>
         <div class="modal-actions"><button class="secondary-button close-password" type="button">Hủy</button><button class="primary-button" type="submit">Cập nhật</button></div>
       </form>
+    </dialog>
+
+    <dialog class="modal accounts-modal" id="accounts-dialog">
+      <div class="modal-header"><div><p class="eyebrow">QUẢN TRỊ HỆ THỐNG</p><h2>Quản lý tài khoản</h2></div><button class="icon-button close-accounts" type="button" aria-label="Đóng">×</button></div>
+      <form id="create-user-form" class="create-user-form">
+        <div class="form-grid"><label class="field"><span>Tên đăng nhập</span><input name="username" required minlength="3" maxlength="50" pattern="[A-Za-z0-9_-]+" /></label><label class="field"><span>Tên hiển thị</span><input name="display_name" required maxlength="100" /></label><label class="field"><span>Mật khẩu</span><input name="password" type="password" required minlength="6" maxlength="128" /></label><label class="field"><span>Vai trò</span><select name="role"><option value="staff">Nhân viên</option><option value="admin">Quản trị viên</option></select></label></div>
+        <button class="primary-button" type="submit">Tạo tài khoản</button>
+      </form>
+      <div class="accounts-table-wrap"><table class="accounts-table"><thead><tr><th>TÀI KHOẢN</th><th>TÊN HIỂN THỊ</th><th>VAI TRÒ</th><th>THAO TÁC</th></tr></thead><tbody id="accounts-body"></tbody></table><div class="accounts-empty" id="accounts-empty" hidden>Chưa có tài khoản nào.</div></div>
     </dialog>
 
     <div class="toast" id="toast" role="status" aria-live="polite"><span id="toast-message"></span><button id="toast-action" type="button" hidden></button></div>

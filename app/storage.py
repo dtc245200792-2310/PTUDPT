@@ -178,6 +178,78 @@ def change_user_password(database_path: str, user_id: int, password_hash: str) -
         connection.execute("UPDATE users SET password_hash = ? WHERE id = ?", (password_hash, user_id))
 
 
+def list_users(database_path: str, search: str = "", role: str = "") -> list[dict]:
+    with closing(sqlite3.connect(database_path)) as connection:
+        rows = connection.execute(
+            "SELECT id, username, display_name, role, created_at FROM users ORDER BY created_at DESC, id DESC"
+        ).fetchall()
+    users = [
+        {"id": row[0], "username": row[1], "display_name": row[2], "role": row[3], "created_at": row[4]}
+        for row in rows
+    ]
+
+    normalized_search = search.strip().lower()
+    normalized_role = role.strip().lower()
+
+    if normalized_search:
+        users = [user for user in users if normalized_search in user["username"].lower() or normalized_search in user["display_name"].lower()]
+
+    if normalized_role and normalized_role != "all":
+        users = [user for user in users if user["role"] == normalized_role]
+
+    return users
+
+
+def update_user(database_path: str, user_id: int | str, display_name: str | dict | None = None, role: str | None = None, password_hash: str | None = None) -> dict | None:
+    fields = []
+    values = []
+    if isinstance(display_name, dict):
+        updates = display_name
+        if "display_name" in updates:
+            fields.append("display_name = ?")
+            values.append(updates["display_name"])
+        if "role" in updates:
+            fields.append("role = ?")
+            values.append(updates["role"])
+        if "password_hash" in updates:
+            fields.append("password_hash = ?")
+            values.append(updates["password_hash"])
+    else:
+        if display_name is not None:
+            fields.append("display_name = ?")
+            values.append(display_name)
+        if role is not None:
+            fields.append("role = ?")
+            values.append(role)
+        if password_hash is not None:
+            fields.append("password_hash = ?")
+            values.append(password_hash)
+    with closing(sqlite3.connect(database_path)) as connection:
+        if fields:
+            values.append(int(user_id))
+            connection.execute(f"UPDATE users SET {', '.join(fields)} WHERE id = ?", values)
+            connection.commit()
+        row = connection.execute(
+            "SELECT id, username, display_name, role, created_at FROM users WHERE id = ?", (int(user_id),)
+        ).fetchone()
+    if not row:
+        return None
+    return {"id": row[0], "username": row[1], "display_name": row[2], "role": row[3], "created_at": row[4]}
+
+
+def delete_user(database_path: str, user_id: int) -> bool:
+    with closing(sqlite3.connect(database_path)) as connection, connection:
+        connection.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
+        cursor = connection.execute("DELETE FROM users WHERE id = ?", (user_id,))
+    return cursor.rowcount > 0
+
+
+def count_admins(database_path: str) -> int:
+    with closing(sqlite3.connect(database_path)) as connection:
+        row = connection.execute("SELECT COUNT(*) FROM users WHERE role = 'admin'").fetchone()
+    return row[0] if row else 0
+
+
 def utc_now_iso() -> str:
     from datetime import datetime, timezone
     return datetime.now(timezone.utc).isoformat()

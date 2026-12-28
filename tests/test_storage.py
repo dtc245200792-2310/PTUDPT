@@ -3,7 +3,18 @@ import unittest
 from pathlib import Path
 
 from app.domain import advance_order
-from app.storage import delete_order, get_order, initialize_database, list_orders, save_order
+from app.storage import (
+    count_admins,
+    create_user,
+    delete_order,
+    delete_user,
+    get_order,
+    initialize_database,
+    list_orders,
+    list_users,
+    save_order,
+    update_user,
+)
 
 
 class OrderStorageTests(unittest.TestCase):
@@ -59,6 +70,22 @@ class OrderStorageTests(unittest.TestCase):
             self.assertTrue(delete_order(database_path, "DH-XOA"))
             self.assertIsNone(get_order(database_path, "DH-XOA"))
             self.assertFalse(delete_order(database_path, "DH-XOA"))
+
+    def test_manages_user_accounts(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database_path = str(Path(directory) / "orders.db")
+            initialize_database(database_path)
+            admin = create_user(database_path, "admin", "Quản trị viên", "hash-admin", "admin", "2026-01-01")
+            staff = create_user(database_path, "nhanvien", "Nhân viên", "hash-staff", "staff", "2026-01-02")
+
+            self.assertEqual(count_admins(database_path), 1)
+            self.assertEqual([item["username"] for item in list_users(database_path, search="nhan")], ["nhanvien"])
+            updated = update_user(database_path, staff["id"], "Nhân viên mới", "admin", None)
+            self.assertEqual(updated["display_name"], "Nhân viên mới")
+            self.assertEqual(updated["role"], "admin")
+            self.assertEqual(count_admins(database_path), 2)
+            self.assertTrue(delete_user(database_path, staff["id"]))
+            self.assertFalse(delete_user(database_path, staff["id"]))
 
 
 if __name__ == "__main__":

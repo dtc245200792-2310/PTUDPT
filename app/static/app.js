@@ -538,6 +538,9 @@ document.querySelectorAll("[data-nav]").forEach((item) => {
       Promise.all([loadOrders(), loadStats()]).then(() => showToast("Đã làm mới dữ liệu."));
     } else if (action === "export") {
       exportOrders();
+    } else if (action === "accounts") {
+      accountsDialog.showModal();
+      loadAccounts();
     }
   };
 });
@@ -579,6 +582,7 @@ function showApp(user) {
   document.querySelector("#user-role").textContent = user.role === "admin" ? "Quản trị viên" : "Nhân viên";
   document.querySelector("#user-avatar").textContent = (user.display_name || user.username).charAt(0).toUpperCase() || "U";
   document.querySelector("#delete-order").hidden = user.role !== "admin";
+  document.querySelector("#accounts-nav").hidden = user.role !== "admin";
 }
 
 async function checkAuth() {
@@ -650,5 +654,85 @@ document.querySelector("#password-form").addEventListener("submit", async (event
   }
 });
 
-setAuthMode("login");
-checkAuth();
+const accountsDialog = document.querySelector("#accounts-dialog");
+
+async function loadAccounts() {
+  try {
+    const users = await request("/admin/users");
+    const body = document.querySelector("#accounts-body");
+    body.replaceChildren();
+    document.querySelector("#accounts-empty").hidden = users.length > 0;
+    for (const user of users) {
+      const row = node("tr");
+      const accountCell = node("td");
+      accountCell.append(node("strong", "", user.username));
+      const nameCell = node("td");
+      const nameInput = document.createElement("input");
+      nameInput.className = "account-name-input";
+      nameInput.value = user.display_name;
+      nameInput.maxLength = 100;
+      nameCell.append(nameInput);
+      const roleCell = node("td");
+      const roleSelect = document.createElement("select");
+      roleSelect.className = "account-role-select";
+      roleSelect.innerHTML = '<option value="staff">Nhân viên</option><option value="admin">Quản trị viên</option>';
+      roleSelect.value = user.role;
+      roleCell.append(roleSelect);
+      const actions = node("td", "account-actions");
+      const saveButton = node("button", "account-action save-account", "Lưu");
+      saveButton.type = "button";
+      saveButton.addEventListener("click", async () => {
+        try {
+          await request(`/admin/users/${user.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ display_name: nameInput.value.trim(), role: roleSelect.value }) });
+          showToast("Đã cập nhật tài khoản.");
+          await loadAccounts();
+        } catch (error) { showToast(error.message, true); }
+      });
+      const passwordButton = node("button", "account-action reset-account-password", "Đặt lại mật khẩu");
+      passwordButton.type = "button";
+      passwordButton.addEventListener("click", async () => {
+        const password = window.prompt("Nhập mật khẩu mới (tối thiểu 6 ký tự):");
+        if (!password) return;
+        try {
+          await request(`/admin/users/${user.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password }) });
+          showToast("Đã đặt lại mật khẩu.");
+        } catch (error) { showToast(error.message, true); }
+      });
+      const deleteButton = node("button", "account-action delete-account", "Xóa");
+      deleteButton.type = "button";
+      deleteButton.addEventListener("click", async () => {
+        if (!window.confirm(`Xóa tài khoản ${user.username}?`)) return;
+        try {
+          await request(`/admin/users/${user.id}`, { method: "DELETE" });
+          showToast("Đã xóa tài khoản.");
+          await loadAccounts();
+        } catch (error) { showToast(error.message, true); }
+      });
+      actions.append(saveButton, passwordButton, deleteButton);
+      row.append(accountCell, nameCell, roleCell, actions);
+      body.append(row);
+    }
+  } catch (error) { showToast(error.message, true); }
+}
+
+document.querySelector("#create-user-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const data = new FormData(event.currentTarget);
+  try {
+    await request("/admin/users", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        username: data.get("username").trim(),
+        display_name: data.get("display_name").trim(),
+        password: data.get("password"),
+        role: data.get("role"),
+      }),
+    });
+    event.currentTarget.reset();
+    showToast("Đã tạo tài khoản.");
+    await loadAccounts();
+  } catch (error) { showToast(error.message, true); }
+});
+
+document.querySelectorAll(".close-accounts").forEach((button) => button.addEventListener("click", () => accountsDialog.close()));

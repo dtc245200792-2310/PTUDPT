@@ -165,6 +165,19 @@ tbody td { height: 52px; padding: 0 12px; color: #5e655f; font-size: 10px; }
 .timeline-copy { flex-wrap: wrap; }
 .toast { display: flex; align-items: center; gap: 12px; }
 .toast button { border: 0; border-bottom: 1px solid currentColor; padding: 0; color: inherit; background: transparent; font: 700 10px Manrope, sans-serif; cursor: pointer; }
+.accounts-modal { width: min(720px, calc(100vw - 28px)); padding: 22px 24px; }
+.create-user-form { margin-top: 18px; padding: 14px; border: 1px solid #ecece6; border-radius: 6px; background: #fafaf7; }
+.create-user-form .primary-button { height: 34px; margin-top: 12px; }
+.accounts-table-wrap { margin-top: 16px; overflow-x: auto; }
+.accounts-table { width: 100%; min-width: 620px; border-collapse: collapse; text-align: left; }
+.accounts-table th { height: 36px; border-bottom: 1px solid #ecece6; color: #949990; font-size: 8px; }
+.accounts-table td { height: 48px; border-bottom: 1px solid #f0efea; color: #4c544d; font-size: 9px; }
+.accounts-table strong { color: #397458; }
+.account-name-input { width: 150px; height: 30px; padding: 0 8px; border: 1px solid #e3e4dd; border-radius: 4px; outline: 0; }
+.account-role-select { height: 30px; border: 1px solid #e3e4dd; border-radius: 4px; background: #fff; font-size: 9px; }
+.account-actions { display: flex; gap: 5px; }
+.account-action { height: 28px; padding: 0 7px; border: 1px solid #e1e2dc; border-radius: 4px; background: #fff; color: #5d665f; font-size: 8px; }
+.save-account { color: #397458; }.delete-account { color: #a65348; }.accounts-empty { padding: 24px; text-align: center; color: #969b95; font-size: 10px; }
 @media (max-width: 700px) {
   .kanban-board { grid-template-columns: repeat(4, 240px); min-height: 380px; }
   .kanban-column { min-height: 340px; }

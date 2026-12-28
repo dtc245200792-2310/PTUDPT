@@ -18,17 +18,21 @@ from app.domain import advance_order, calculate_total, set_order_status, summari
 from app.messaging import declare_messaging, publish_order, publish_status
 from app.storage import (
     change_user_password,
+    count_admins,
     count_users,
     create_session,
     create_user,
     delete_order,
     delete_session,
+    delete_user,
     get_order as read_order,
     get_session_user,
     get_user_by_username,
     initialize_database,
+    list_users,
     list_orders as read_orders,
     save_order,
+    update_user,
 )
 
 
@@ -85,6 +89,19 @@ class AuthRequest(BaseModel):
 class PasswordRequest(BaseModel):
     old_password: str = Field(min_length=6, max_length=128)
     new_password: str = Field(min_length=6, max_length=128)
+
+
+class UserCreateRequest(BaseModel):
+    username: str = Field(min_length=3, max_length=50)
+    display_name: str = Field(min_length=1, max_length=100)
+    password: str = Field(min_length=6, max_length=128)
+    role: str = Field(default="staff")
+
+
+class UserUpdateRequest(BaseModel):
+    display_name: str | None = Field(default=None, min_length=1, max_length=100)
+    role: str | None = None
+    password: str | None = Field(default=None, min_length=6, max_length=128)
 
 
 SESSION_COOKIE = "mach_don_session"
@@ -279,3 +296,100 @@ async def undo_order(order_id: str, request: Request):
     except Exception:
         pass
     return order
+
+
+@app.post("/users", status_code=201)
+async def create_user_account(payload: UserCreateRequest, request: Request):
+    require_admin(request)
+    username = payload.username.strip().lower()
+    if not username.replace("_", "").replace("-", "").isalnum():
+        raise HTTPException(status_code=400, detail="Tên đăng nhập chỉ gồm chữ, số, '-' hoặc '_'")
+    if await run_in_threadpool(get_user_by_username, DATABASE_PATH, username):
+        raise HTTPException(status_code=409, detail="Tên đăng nhập đã tồn tại")
+    display_name = payload.display_name.strip() or username
+    user = await run_in_threadpool(create_user, DATABASE_PATH, username, display_name, hash_password(payload.password), payload.role, utc_now())
+    return {"id": user["id"], "username": user["username"], "display_name": user["display_name"], "role": user["role"]}
+
+
+@app.patch("/users/{user_id}")
+async def update_user_account(user_id: str, payload: UserUpdateRequest, request: Request):
+    require_admin(request)
+    updates = payload.model_dump(exclude_unset=True)
+    if "password" in updates:
+        updates["password_hash"] = hash_password(updates.pop("password"))
+    user = await run_in_threadpool(update_user, DATABASE_PATH, user_id, updates)
+    if not user:
+        raise HTTPException(status_code=404, detail="Không tìm thấy người dùng")
+    return {"id": user["id"], "username": user["username"], "display_name": user["display_name"], "role": user["role"]}
+
+
+@app.get("/users")
+async def list_users_endpoint(request: Request, search: str = "", role: str = ""):
+    require_admin(request)
+    if role and role not in ("admin", "staff"):
+        raise HTTPException(status_code=400, detail="Vai trò lọc không hợp lệ")
+    return await run_in_threadpool(list_users, DATABASE_PATH, search, role)
+
+
+@app.get("/admin/users")
+async def admin_list_users(request: Request):
+    require_admin(request)
+    return await run_in_threadpool(list_users, DATABASE_PATH)
+
+
+@app.post("/admin/users", status_code=201)
+async def admin_create_user(payload: UserCreateRequest, request: Request):
+    require_admin(request)
+    username = payload.username.strip().lower()
+    if not username.replace("_", "").replace("-", "").isalnum():
+        raise HTTPException(status_code=400, detail="Tên đăng nhập chỉ gồm chữ, số, '-' hoặc '_'")
+    if payload.role not in ("admin", "staff"):
+        raise HTTPException(status_code=400, detail="Vai trò không hợp lệ")
+    if await run_in_threadpool(get_user_by_username, DATABASE_PATH, username):
+        raise HTTPException(status_code=409, detail="Tên đăng nhập đã tồn tại")
+    display_name = payload.display_name.strip()
+    user = await run_in_threadpool(create_user, DATABASE_PATH, username, display_name, hash_password(payload.password), payload.role, utc_now())
+    return user
+
+
+@app.patch("/admin/users/{user_id}")
+async def admin_update_user(user_id: int, payload: UserUpdateRequest, request: Request):
+    admin = require_admin(request)
+    users = await run_in_threadpool(list_users, DATABASE_PATH)
+    target = next((item for item in users if item["id"] == user_id), None)
+    if not target:
+        raise HTTPException(status_code=404, detail="Không tìm thấy tài khoản")
+    if payload.role is not None:
+        if payload.role not in ("admin", "staff"):
+            raise HTTPException(status_code=400, detail="Vai trò không hợp lệ")
+        if target["role"] == "admin" and payload.role != "admin":
+            admin_count = await run_in_threadpool(count_admins, DATABASE_PATH)
+            if admin_count <= 1:
+                raise HTTPException(status_code=400, detail="Không thể hạ quyền quản trị viên cuối cùng")
+    password_hash = hash_password(payload.password) if payload.password else None
+    updated = await run_in_threadpool(
+        update_user,
+        DATABASE_PATH,
+        user_id,
+        payload.display_name.strip() if payload.display_name is not None else None,
+        payload.role,
+        password_hash,
+    )
+    return updated
+
+
+@app.delete("/admin/users/{user_id}", status_code=204)
+async def admin_delete_user(user_id: int, request: Request):
+    admin = require_admin(request)
+    if admin["id"] == user_id:
+        raise HTTPException(status_code=400, detail="Không thể xóa tài khoản đang đăng nhập")
+    users = await run_in_threadpool(list_users, DATABASE_PATH)
+    target = next((item for item in users if item["id"] == user_id), None)
+    if not target:
+        raise HTTPException(status_code=404, detail="Không tìm thấy tài khoản")
+    if target["role"] == "admin":
+        admin_count = await run_in_threadpool(count_admins, DATABASE_PATH)
+        if admin_count <= 1:
+            raise HTTPException(status_code=400, detail="Không thể xóa quản trị viên cuối cùng")
+    deleted = await run_in_threadpool(delete_user, DATABASE_PATH, user_id)
+    return None
